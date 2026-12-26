@@ -1,0 +1,30 @@
+// What can the camera see? View-cone and frustum tests, plus a 360 degree horizon of building walls that hides whatever stands behind them.
+import * as THREE from 'three/webgpu';
+import { ring } from './tilegen.js'; import { N, K, FAR, fillHorizon, hiddenBy, wallsOf } from './horizon.js';
+export class Cull {
+  constructor() { this.H = new Float32Array(N * K); this.f = new THREE.Frustum(); this.m = new THREE.Matrix4(); this.c = new THREE.Vector3(); this.p = new THREE.Vector3(1e9, 0, 0); this.q = new THREE.Vector3(1e9, 0, 0); this.v = 0; this.on = true; this.skip = new Set(); this.t = 0; this.dir = [1, 0]; this.half = 1; this.all = false; this.stats = {}; this.P = new Float64Array(24); this.known = new Map(); this.ids = 0; this.seq = 0; this.busy = false; this.vx = this.vz = 0;
+    try { const w = this.wk = new Worker(new URL('./occl.js', import.meta.url), { type: 'module' }); w.onmessage = e => this.got(e.data); w.onerror = e => { console.warn('visibility worker', e.message); this.wk = null; }; } catch { this.wk = null; } }
+  walls(t) { return t._w || (t._w = t.o.w || wallsOf(t.o.b, t.ix, t.iz, ring)); }
+  skips(t) { if (!this.skip.size) return null; const s = new Set(); t.o.b.forEach((b, i) => { if (this.skip.has(b)) s.add(i); }); return s.size ? s : null; }
+  // the worker keeps its own copy of the walls and of the 16 cells of every piece
+  tell(tiles) { if (!this.wk) return; const now = new Set(); for (const t of tiles) { if (!t.o || !t.o.b) continue; now.add(t.k); const a = this.known.get(t.k); if (a && a.o === t.o) continue; const id = ++this.ids, M = t.meshes.filter(h => h.userData.c && !h.userData.sh); this.known.set(t.k, { o: t.o, id, M }); M.id = id; (this.byId || (this.byId = new Map())).set(id, M); if (a) this.byId.delete(a.id); this.wk.postMessage({ t: 'tile', k: t.k, id, cx: t.cx, cz: t.cz, w: this.walls(t), cells: M.map(h => h.userData.c.b) }); } for (const [k, a] of this.known) if (!now.has(k)) { this.known.delete(k); this.byId.delete(a.id); this.wk.postMessage({ t: 'drop', k, id: a.id }); } }
+  got(d) { this.busy = false; if (d.n !== this.seq) { this.spare = d.H; return; } this.spare = this.H; this.H = d.H; this.p.set(d.x, d.y, d.z); this.v++; const { I, O } = d; for (let i = 0; i < O.length; i++) { const M = this.byId.get(I[i * 2]), h = M && M[I[i * 2 + 1]]; if (h) h.userData.occ = O[i]; } }
+  horizon(tiles) { // the same on this thread: only after a jump, when nothing useful is known yet
+    const { H, c } = this; H.fill(-9); this.p.copy(c); this.v++; this.seq++; for (const t of tiles) if (t.o && t.o.b && Math.max(Math.abs(t.cx - c.x), Math.abs(t.cz - c.z)) <= FAR + 125) fillHorizon(H, this.walls(t), c, this.skips(t)); for (let i = 0; i < N; i++) for (let k = 1, o = i * K + 1; k < K; k++, o++) if (H[o - 1] > H[o]) H[o] = H[o - 1];
+    for (const t of tiles) if (t.meshes) for (const h of t.meshes) { const u = h.userData; if (!u.c || u.sh) continue; const b = u.c.b; let v = 0; for (let k = 0, o = 0; k < 16; k++, o += 6) if (this.hidden(b[o], b[o + 4], b[o + 2], b[o + 3], b[o + 5])) v |= 1 << k; u.occ = v; }
+  }
+  hidden(x0, y1, z0, x1, z1) { return hiddenBy(this.H, this.p, x0, y1, z0, x1, z1); }
+  begin(cam, tiles, dt, ground) { // once a frame, after the camera has moved
+    if (dt > 0) { const k = Math.min(1, dt * 8); this.vx += ((cam.position.x - this.c.x) / dt - this.vx) * k; this.vz += ((cam.position.z - this.c.z) / dt - this.vz) * k; if (Math.abs(this.vx) + Math.abs(this.vz) > 160) this.vx = this.vz = 0; }
+    this.c.copy(cam.position); this.f.setFromProjectionMatrix(this.m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), cam.coordinateSystem, cam.reversedDepth); for (let i = 0; i < 6; i++) { const p = this.f.planes[i], n = p.normal; this.P[i * 4] = n.x; this.P[i * 4 + 1] = n.y; this.P[i * 4 + 2] = n.z; this.P[i * 4 + 3] = p.constant; }
+    const e = cam.matrixWorld.elements, x = -e[8], y = -e[9], z = -e[10], l = Math.hypot(x, z); this.all = Math.abs(y) > .8; this.dir = l > .01 ? [x / l, z / l] : [1, 0]; this.half = Math.atan(Math.tan(cam.fov * Math.PI / 360) * Math.hypot(1, Math.abs(y) * 1.3) * cam.aspect) + Math.abs(y) * .35;
+    this.t -= dt; const c = this.c, high = c.y - ground > 160, d = this.p.distanceToSquared(c); this.use = this.on && !high; if (!this.use) return; if (d > 25) { this.horizon(tiles); this.q.copy(c); this.dirty = true; return; }
+    if (!this.wk) { if (d > .16 || this.t < 0 && d > .0009 || this.dirty) { this.horizon(tiles); this.t = .25; this.dirty = false; } return; }
+    if (this.busy) return; const m = this.q.distanceToSquared(c); if (m > .06 || this.t < 0 && m > .0009 || this.dirty) { this.dirty = false; this.t = .25; this.q.copy(c); this.busy = true; this.tell(tiles); const skip = []; if (this.skip.size) for (const t of tiles) if (t.o && t.o.b) { const s = this.skips(t); if (s) skip.push([t.k, s]); } const H = this.spare && this.spare.length ? this.spare : null; this.spare = null; this.wk.postMessage({ t: 'see', n: this.seq, x: c.x + this.vx * .02, y: c.y, z: c.z + this.vz * .02, skip, H }, H ? [H.buffer] : []); }
+  }
+  cone(x, z, r, extra) { if (this.all) return true; const dx = x - this.c.x, dz = z - this.c.z, d = Math.sqrt(dx * dx + dz * dz); if (d <= r + 2) return true; const a = Math.acos(Math.max(-1, Math.min(1, (dx * this.dir[0] + dz * this.dir[1]) / d))); return a - Math.asin(Math.min(1, r / d)) < this.half + extra; }
+  frustum(x0, y0, z0, x1, y1, z1) { const P = this.P; for (let i = 0; i < 24; i += 4) { const a = P[i], b = P[i + 1], c = P[i + 2]; if ((a > 0 ? x1 : x0) * a + (b > 0 ? y1 : y0) * b + (c > 0 ? z1 : z0) * c + P[i + 3] < 0) return false; } return true; }
+  // what the car's mirrors can show
+  back(x, z, r) { const R = this.rear; if (!R) return false; const dx = x - this.c.x, dz = z - this.c.z, d = Math.sqrt(dx * dx + dz * dz); return d < 110 && (dx * R[0] + dz * R[1]) / (d || 1) > .72 - r / (d + 1); }
+  thing(x, y, z, r, h) { return this.back(x, z, r) || this.cone(x, z, r, .05) && !(this.use && this.hidden(x - r, y + h, z - r, x + r, z + r)); }
+}
