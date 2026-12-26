@@ -11,7 +11,7 @@ export class Net {
   get on() { return !!this.room; } get code() { return this.room ? this.room.name.replace(/^tk-/, '').toUpperCase() : ''; }
   name() { return txt(this.G.S.nick || (this.G.S.name !== 'You' ? this.G.S.name : ''), 16) || 'Player'; }
   // ---- in and out. null means this copy cannot be connected to anybody
-  async lobby() { if (this.lb !== undefined) return this.lb; const c = window.claude; if (window.TOKYO_WEB) { try { this.lb = (await import('./mesh.js')).lobby(); } catch { this.lb = null; } return this.lb; } if (!c || !c.use) return this.lb = null; try { this.lb = await c.use('room'); } catch { this.lb = null; } return this.lb; }
+  async lobby() { if (this.lb !== undefined) return this.lb; const c = window.claude; if (window.TOKYO_WEB) { try { this.lb = (await import('./mesh.js?v=6d2477')).lobby(); } catch { this.lb = null; } return this.lb; } if (!c || !c.use) return this.lb = null; try { this.lb = await c.use('room'); } catch { this.lb = null; } return this.lb; }
   fresh() { let s = ''; for (let i = 0; i < 5; i++) s += ABC[Math.random() * ABC.length | 0]; return s; }
   async join(code) {
     const G = this.G, k = String(code).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12); if (k.length < 3) throw { code: 'short' }; const L = await this.lobby(); if (!L) throw { code: 'none' }; if (this.room) await this.leave(); const r = await L.join('tk-' + k); this.room = r; this.since = Date.now(); this.me = null; this.seq = 0; this.ev = []; this.lastSent = ''; this.st = 0; G.S.lastRoom = k.toUpperCase();

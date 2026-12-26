@@ -15,7 +15,7 @@ const DO = ['none', 'nod', 'shake_head', 'shrug', 'laugh', 'wave', 'dance', 'poi
 export class Talk {
   constructor(G) { this.G = G; this.q = null; this.ai = null; this.on = true; this.mem = new Map(); this.heard = ''; this.mic = null; this.live = false; this.open = null; this.ech = []; this.quietT = 0; this.hud(); }
   // looks once for the microphone and for Claude; nothing is asked of the player here
-  prep() { if (this.pr) return this.pr; const c = window.claude; if (!c || !c.use) { this.off(window.TOKYO_WEB ? 'web' : 'here'); this.deaf = true; return this.pr = window.TOKYO_WEB ? import('./mesh.js').then(m => { const d = m.ears(); if (d) { this.deaf = false; this.wire(d); } }, () => { }) : Promise.resolve(); } if (this.G.S.set.ai === 0) delete this.G.S.set.ai;
+  prep() { if (this.pr) return this.pr; const c = window.claude; if (!c || !c.use) { this.off(window.TOKYO_WEB ? 'web' : 'here'); this.deaf = true; return this.pr = window.TOKYO_WEB ? import('./mesh.js?v=6d2477').then(m => { const d = m.ears(); if (d) { this.deaf = false; this.wire(d); } }, () => { }) : Promise.resolve(); } if (this.G.S.set.ai === 0) delete this.G.S.set.ai;
     c.use('dictation').then(d => { if (d) this.wire(d); this.deaf = !d; if (this.q) this.tools(); this.chip(); }, () => { this.deaf = true; this.chip(); });
     return this.pr = c.use('sample').then(s => { this.ai = s; if (!s) this.off('here'); }, () => this.off('here')); }
   // why nobody is answering with a mind of their own; shown in the window, so that a canned line is never mistaken for an answer

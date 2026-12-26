@@ -5,7 +5,7 @@
 <body><main><h1>Connection check</h1><p>For anyone who cannot get into a friend's room. Type the room code. This page joins as "Check" and says how the connection goes. No 3D needed.</p>
 <form id="f"><input id="c" aria-label="Room code" maxlength="12" autocomplete="off" placeholder="Room code"><button>Check</button></form><ul id="l" role="status"></ul></main>
 <script type="module">
-import { lobby } from './src/game/mesh.js';
+import { lobby } from './src/game/mesh.js?v=6d2477';
 const $ = i => document.getElementById(i), row = (id, t, s) => { let r = document.getElementById('r-' + id); if (!r) { r = document.createElement('li'); r.id = 'r-' + id; r.append(document.createElement('b'), document.createElement('span')); $('l').append(r); } r.children[0].textContent = t; r.children[1].textContent = s || ''; return r; };
 let room = null, beat = 0; const P = new Map(), t0 = Date.now();
 async function go(code) {

@@ -3,7 +3,7 @@
 // each other directly (WebRTC), voices included. Where a network does not allow that, positions keep going through the broker,
 // a little slower. Strict networks (schools, offices) only allow the ordinary web port: for them there are Nostr relays, which
 // are slower still but reachable from everywhere. Everything that passes a broker is locked with a key made from the room code.
-const BROKERS = window.TOKYO_BROKERS || ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt', 'nostr:wss://relay.damus.io', 'nostr:wss://nos.lol', 'nostr:wss://relay.primal.net', 'nostr:wss://nostr.mom'];
+const BROKERS = window.TOKYO_BROKERS || ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt', 'nostr:wss://nos.lol', 'nostr:wss://relay.primal.net', 'nostr:wss://nostr.mom', 'nostr:wss://offchain.pub'];
 const ICE = window.TOKYO_ICE || [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }], MAX = 12, DIRECT = 11000, GONE = 14000;
 const te = new TextEncoder(), td = new TextDecoder(), now = () => performance.now(), rid = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => (b % 36).toString(36)).join('');
 const cat = L => { const r = new Uint8Array(L.reduce((n, a) => n + a.length, 0)); let o = 0; for (const a of L) { r.set(a, o); o += a.length; } return r; }, str = s => { const b = typeof s === 'string' ? te.encode(s) : s; return cat([[b.length >> 8, b.length & 255], b]); };
