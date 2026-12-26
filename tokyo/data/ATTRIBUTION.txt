@@ -1,0 +1,14 @@
+Tokyo Open World - map data
+The files in this folder are a derived database, available under the Open Database License (ODbL) 1.0. Full text: https://opendatacommons.org/licenses/odbl/1-0/
+
+Buildings: 3D City Model (Project PLATEAU), Tokyo 23 wards, MLIT Japan, processed.
+  via https://github.com/indigo-lab/plateau-lod2-mvt (CC BY 4.0)
+  via https://github.com/hwcharlton/geo-data (ODbL 1.0)
+Streets, water, land cover, points of interest, newer towers: (c) OpenStreetMap contributors, ODbL 1.0.
+Elevation: Geospatial Information Authority of Japan (GSI) DEM, processed: resampled, water channels refilled.
+  via https://github.com/CaDs/tokyo
+Some railway alignments: Mini Tokyo 3D, Copyright (c) 2019-2026 Akihiko Kusanagi, MIT License.
+  https://github.com/nagix/mini-tokyo-3d
+
+Modified: road widths are estimated from the gaps between buildings; deck heights, street furniture,
+trees, crossings, signals and some subway entrances are generated. Shop signs and adverts are invented.
