@@ -1,8 +1,9 @@
 // Playing together on an ordinary website, without any account and without a server of our own.
 // Friends type the same room code. A public message broker only passes the first hellos on; after that the browsers talk to
 // each other directly (WebRTC), voices included. Where a network does not allow that, positions keep going through the broker,
-// a little slower. Everything that passes a broker is locked with a key made from the room code.
-const BROKERS = window.TOKYO_BROKERS || ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt', 'wss://test.mosquitto.org:8081/mqtt'];
+// a little slower. Strict networks (schools, offices) only allow the ordinary web port: for them there are Nostr relays, which
+// are slower still but reachable from everywhere. Everything that passes a broker is locked with a key made from the room code.
+const BROKERS = window.TOKYO_BROKERS || ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt', 'nostr:wss://relay.damus.io', 'nostr:wss://nos.lol', 'nostr:wss://relay.primal.net', 'nostr:wss://nostr.mom'];
 const ICE = window.TOKYO_ICE || [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }], MAX = 12, DIRECT = 11000, GONE = 14000;
 const te = new TextEncoder(), td = new TextDecoder(), now = () => performance.now(), rid = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => (b % 36).toString(36)).join('');
 const cat = L => { const r = new Uint8Array(L.reduce((n, a) => n + a.length, 0)); let o = 0; for (const a of L) { r.set(a, o); o += a.length; } return r; }, str = s => { const b = typeof s === 'string' ? te.encode(s) : s; return cat([[b.length >> 8, b.length & 255], b]); };
@@ -24,17 +25,28 @@ class Post {
   end() { this.dead = true; clearInterval(this.hb); clearTimeout(this.rt); try { this.pack(0xe0, []); this.s.close(); } catch { } }
 }
 
+// the same through a Nostr relay: short notes that the relay hands on and does not keep, each signed with a key made up on the spot
+const b64 = d => { let s = ''; for (let i = 0; i < d.length; i += 8192) s += String.fromCharCode(...d.subarray(i, i + 8192)); return btoa(s); }, un64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)), hex = a => [...a].map(b => b.toString(16).padStart(2, '0')).join('');
+let pen = null; const sign = async (tag, content) => { pen = pen || import('./schnorr.js').then(({ schnorr }) => { const k = schnorr.utils.randomPrivateKey(); return { schnorr, k, pub: hex(schnorr.getPublicKey(k)) }; }); const { schnorr, k, pub } = await pen, e = { pubkey: pub, created_at: Math.floor(Date.now() / 1000), kind: 25117, tags: [['x', tag]], content }; const h = new Uint8Array(await crypto.subtle.digest('SHA-256', te.encode(JSON.stringify([0, e.pubkey, e.created_at, e.kind, e.tags, e.content])))); e.id = hex(h); e.sig = hex(schnorr.sign(h, k)); return e; };
+class Relay {
+  constructor(url, topics, got, up) { this.url = url.slice(6); this.topics = topics; this.got = got; this.up = up; this.ok = false; this.slow = true; this.wait = 1500; this.open(); }
+  open() { if (this.dead) return; let s; try { s = this.s = new WebSocket(this.url); } catch { return this.again(); } s.onopen = () => { this.wait = 1500; s.send(JSON.stringify(['REQ', 'r' + rid(8), { kinds: [25117], '#x': this.topics, since: Math.floor(Date.now() / 1000) - 60 }])); setTimeout(() => { if (this.s === s && s.readyState === 1 && !this.ok) { this.ok = true; this.up(this); } }, 700); }; s.onmessage = m => { let a; try { a = JSON.parse(m.data); } catch { return; } if (!Array.isArray(a)) return; if (a[0] === 'EOSE' && !this.ok) { this.ok = true; this.up(this); } else if (a[0] === 'CLOSED') s.close(); else if (a[0] === 'EVENT' && a[2] && typeof a[2].content === 'string' && a[2].content.length < 60000) { let d; try { d = un64(a[2].content); } catch { return; } this.got(d, this); } }; s.onclose = () => { if (this.s !== s) return; this.ok = false; this.again(); }; s.onerror = () => { }; }
+  again() { if (!this.dead) this.rt = setTimeout(() => this.open(), this.wait = Math.min(40000, this.wait * 2)); }
+  async put(topic, d) { if (!this.ok) return false; const e = await (d.note && d.note.t === topic ? d.note.e : (d.note = { t: topic, e: sign(topic, b64(d)) }).e); if (this.s.readyState === 1) this.s.send(JSON.stringify(['EVENT', e])); return true; }
+  end() { this.dead = true; clearTimeout(this.rt); try { this.s.close(); } catch { } }
+}
+
 class Mesh {
   constructor(name) { this.name = name; this.id = rid(12); this.P = new Map(); this.cb = null; this.seq = 0; this.n = 0; this.sent = -1e9; this.last = null; this.seen = new Map(); this.t0 = now(); }
   async start() {
     const raw = await crypto.subtle.importKey('raw', te.encode(this.name), 'PBKDF2', false, ['deriveBits']), bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: te.encode('tokyo-open-world'), iterations: 150000 }, raw, 384)); this.key = await crypto.subtle.importKey('raw', bits.slice(0, 32), 'AES-GCM', false, ['encrypt', 'decrypt']);
-    const base = this.base = 'tow/' + [...bits.slice(32)].map(b => b.toString(16).padStart(2, '0')).join(''); let ok, no; const up = new Promise((a, b) => { ok = a; no = b; }); this.L = BROKERS.map(u => new Post(u, [base + '/all', base + '/' + this.id], (d, q) => this.mail(d, q), q => { ok(); this.hello(); })); const t = setTimeout(() => no({ code: 'offline' }), 12000);
+    const base = this.base = 'tow/' + [...bits.slice(32)].map(b => b.toString(16).padStart(2, '0')).join(''); let ok, no; const up = new Promise((a, b) => { ok = a; no = b; }); this.L = BROKERS.map(u => new (u.startsWith('nostr:') ? Relay : Post)(u, [base + '/all', base + '/' + this.id], (d, q) => this.mail(d, q), q => { ok(); this.hello(); })); const t = setTimeout(() => no({ code: 'offline' }), 12000);
     try { await up; } catch (e) { this.L.forEach(q => q.end()); throw e; } clearTimeout(t); this.beat = setInterval(() => this.tick(), 1000); this.bye = () => this.post(null, { k: 'bye' }); addEventListener('pagehide', this.bye); return this;
   }
   // ---- through the brokers
   async seal(o) { const iv = crypto.getRandomValues(new Uint8Array(12)); return cat([iv, new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, this.key, te.encode(JSON.stringify(o))))]); }
   // to: one friend, or null for the whole room. on: only these brokers
-  async post(to, o, on) { if (this.over) return; const d = await this.seal({ ...o, i: this.id, m: rid(8), ...(to ? { t: to } : {}) }), L = on ? on.map(i => this.L[i]) : this.L; for (const q of L) q && q.put(this.base + '/' + (to || 'all'), d); }
+  async post(to, o, on) { if (this.over) return; const d = await this.seal({ ...o, i: this.id, m: rid(8), ...(to ? { t: to } : {}) }), L = on ? on.map(i => this.L[i]) : this.L; await Promise.all(L.map(q => q && q.put(this.base + '/' + (to || 'all'), d))).catch(() => { }); }
   async mail(d, q) {
     let o; try { o = JSON.parse(td.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: d.slice(0, 12) }, this.key, d.slice(12)))); } catch { return; } if (this.over || !o || typeof o.i !== 'string' || o.i.length > 20 || o.i === this.id || o.t && o.t !== this.id) return; if (this.seen.has(o.m)) return; this.seen.set(o.m, now()); if (this.seen.size > 900) for (const k of [...this.seen.keys()].slice(0, 400)) this.seen.delete(k);
     if (o.k === 'bye') return this.lose(o.i); if (o.k === 'full') { if (now() - this.t0 < 15000 && ![...this.P.values()].some(p => p.st === 'open')) this.fail({ code: 'limit_reached' }); return; }
@@ -60,7 +72,7 @@ class Mesh {
   stuck(p, e) { if (!this.P.has(p.id) || p.re) return; p.st = 'relay'; if (this.id < p.id && p.tries++ < 4) p.re = setTimeout(() => { p.re = 0; if (this.P.has(p.id) && p.st !== 'open') this.offer(p); }, 1500 * 2 ** p.tries); }
   // ---- my side
   onPeers(cb, bad) { this.cb = cb; this.bad = bad; cb({ peers: [{ peer: this.id, sameTab: true }], left: [] }); }
-  presence(o) { this.sent = now(); const s = this.last = JSON.stringify({ s: ++this.seq, o }); let far = 0; for (const p of this.P.values()) { if (p.st === 'open' && p.ch.readyState === 'open') { if (p.ch.bufferedAmount < 60000) try { p.ch.send(s); } catch { } } else if (now() - p.t0 > 1500) far++; } if (far && now() - (this.rt || -1e9) > 240) { this.rt = now(); const on = new Set(); for (const p of this.P.values()) if (p.st !== 'open') { const u = this.ups(), i = u.find(i => p.b.includes(i)) ?? u[0]; if (i !== undefined) on.add(i); } this.post(null, { k: 'st', s: this.seq, o }, [...on]); } return Promise.resolve(); }
+  presence(o) { this.sent = now(); const s = this.last = JSON.stringify({ s: ++this.seq, o }); let far = 0; for (const p of this.P.values()) { if (p.st === 'open' && p.ch.readyState === 'open') { if (p.ch.bufferedAmount < 60000) try { p.ch.send(s); } catch { } } else if (now() - p.t0 > 1500) far++; } if (far && now() - (this.rt || -1e9) > (this.lazy ? 700 : 240)) { this.rt = now(); this.lazy = false; const on = new Set(), u = this.ups(); for (const p of this.P.values()) if (p.st !== 'open') { const i = u.find(i => p.b.includes(i)) ?? u[0]; if (i !== undefined) { on.add(i); if (this.L[i].slow) this.lazy = true; } } this.post(null, { k: 'st', s: this.seq, o }, [...on]); } return Promise.resolve(); }
   state(p, s, o) { if (typeof s !== 'number' || s <= p.seq || !this.cb) return; p.seq = s; this.cb({ peers: [{ peer: p.id, kind: 'viewer', presence: o, updatedAt: Date.now() }], left: [] }); }
   tick() {
     this.n++; const t = now(); if (this.n < 30 ? this.n % 4 === 0 : this.n % 12 === 0) this.hello(); if (this.last && t - this.sent > 2500) { const o = JSON.parse(this.last).o; this.presence(o); } for (const p of [...this.P.values()]) { if (t - p.at > GONE) this.lose(p.id); else if (p.st === 'new' && t - p.t0 > DIRECT) this.stuck(p); }
