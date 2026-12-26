@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tokyo Open World, connection check</title>
+<style>:root{color-scheme:dark}body{margin:0;min-height:100vh;background:#1b1e20;color:#f6f5f1;font:17px/1.5 system-ui,sans-serif;display:grid;place-items:center;padding:24px;box-sizing:border-box}main{width:min(560px,100%)}h1{font-size:28px;margin:0 0 6px;line-height:1.15}p{margin:0 0 18px;color:#c9cccd}form{display:flex;gap:8px}input,button{font:inherit;border:0;padding:11px 14px;min-height:48px;box-sizing:border-box}input{flex:1;min-width:0;background:#33383b;color:#fff;text-transform:uppercase}button{background:#ffd23f;color:#141617;font-weight:800;cursor:pointer}ul{list-style:none;padding:0;margin:20px 0 0}li{padding:11px 0;border-top:1px solid #ffffff24}b{display:block}span{color:#b9bcbd;font-size:15px}</style></head>
+<body><main><h1>Connection check</h1><p>For anyone who cannot get into a friend's room. Type the room code. This page joins as "Check" and says how the connection goes. No 3D needed.</p>
+<form id="f"><input id="c" aria-label="Room code" maxlength="12" autocomplete="off" placeholder="Room code"><button>Check</button></form><ul id="l" role="status"></ul></main>
+<script type="module">
+import { lobby } from './src/game/mesh.js';
+const $ = i => document.getElementById(i), row = (id, t, s) => { let r = document.getElementById('r-' + id); if (!r) { r = document.createElement('li'); r.id = 'r-' + id; r.append(document.createElement('b'), document.createElement('span')); $('l').append(r); } r.children[0].textContent = t; r.children[1].textContent = s || ''; return r; };
+let room = null, beat = 0; const P = new Map(), t0 = Date.now();
+async function go(code) {
+  code = code.toLowerCase().replace(/[^a-z0-9]/g, ''); if (code.length < 3) return row('s', 'Type the room code first'); if (room) { clearInterval(beat); await room.leave(); } P.clear(); $('l').replaceChildren(); row('s', 'Looking for a meeting point'); const t = performance.now(), L = lobby(); if (!L) return row('s', 'This browser cannot connect to other players', 'Try a recent Chrome, Edge, Firefox or Safari.');
+  try { room = await L.join('tk-' + code); } catch { return row('s', 'No meeting point can be reached', 'Your network or a blocker stops it. Try another network, for example your phone\'s hotspot.'); }
+  row('s', `Meeting point reached in ${((performance.now() - t) / 1000).toFixed(1)} s`, `${room.ups().length} of 3 answer. Room ${code.toUpperCase()}.`); row('w', 'Waiting for somebody in this room');
+  room.onPeers(({ peers, left }) => { for (const p of peers) { if (p.sameTab) continue; const q = P.get(p.peer) || { n: 0, t: performance.now() }; q.n++; q.nm = String(p.presence && p.presence.n || 'Player').slice(0, 16); q.p = p.presence && p.presence.p; P.set(p.peer, q); } for (const p of left) { P.delete(p.peer); const r = document.getElementById('r-' + p.peer); if (r) r.remove(); } }, e => row('s', e.code === 'limit_reached' ? 'That room is full' : 'The connection ended'));
+  let a = 0; beat = setInterval(() => { a += .02; const b = [...P.values()].map(q => q.p).find(p => Array.isArray(p)) || [0, 17, 30]; room.presence({ n: 'Check', j: t0, p: [b[0] + Math.cos(a) * 4, b[1], b[2] + Math.sin(a) * 4], a: a + Math.PI / 2, y: [0, 0], f: 0, w: 'fists', h: 100, l: { t: 'park' }, g: 0, e: [], r: [12, 'clear', 1, 0], v: null }); }, 90);
+  setInterval(() => { if (!room) return; const w = document.getElementById('r-w'); if (w) w.hidden = P.size > 0; for (const [id, q] of P) { const k = room.link(id), hz = q.n / Math.max(1, (performance.now() - q.t) / 1000); row(id, `${q.nm} found`, `${k === 'open' ? 'Direct connection, voice works' : k === 'relay' ? 'Slower connection through the meeting point, no voice' : 'Connecting…'}. ${hz.toFixed(1)} updates a second`); } }, 500);
+}
+$('f').onsubmit = e => { e.preventDefault(); go($('c').value); }; const m = /room=([a-z0-9]+)/i.exec(location.hash); if (m) { $('c').value = m[1]; go(m[1]); }
+</script></body></html>
