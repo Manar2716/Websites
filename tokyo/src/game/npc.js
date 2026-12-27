@@ -82,7 +82,7 @@ export class Folk {
   // ---- the state machine, one person at a time
   think(q, dt) { const G = this.G, me = G.pos, m = q.m, dist = q.dd, aimed = G.cb.aimAt === q; q.t += dt; if (q.wounds && (q.wounds.torso || q.wounds.gut) && !q.down && q.hp > 0) { q.hp -= dt * 1.1 * ((q.wounds.torso || 0) + (q.wounds.gut || 0)); if (q.hp <= 0) this.collapse(q, V(0, -.2, 0)); }
     switch (q.st) {
-      case 'talk': q.v = 0; this.face(q, me.x, me.z, dt); if (m) m.lookAt = 1; if (dist > 6 && !q.riding) { G.phone.talk && G.phone.talk.end(q); this.release(q); } break;
+      case 'talk': q.v = 0; this.face(q, me.x, me.z, dt); if (m) m.lookAt = 1; if (dist > 6 && !q.riding) { G.phone.talk && G.phone.talk.end(q); if (q.st === 'talk') this.release(q); } break;
       case 'stand': q.v *= Math.exp(-dt * 6); if (q.home && Math.hypot(q.home[0] - q.x, q.home[1] - q.z) > .4) this.go(q, q.home[0], q.home[1], 1.2, dt); else if (q.home) { if (dist < 4.5) this.face(q, me.x, me.z, dt, 4); else q.a += wrap(q.home[2] - q.a) * Math.min(1, dt * 4); } break;
       case 'walk': if (this.go(q, q.to[0], q.to[1], q.pace || 1.4, dt)) { this.set(q, 'stand'); q.arrive && q.arrive(q); } break;
       case 'away': if (this.go(q, q.to[0], q.to[1], 1.35 + (q.seed ?? .5) * .3, dt) || dist > 48 || q.t > 14 && dist > 22 && !G.K.thing(q.x, q.y ?? me.y, q.z, .5, 1.9) || q.t > 70) this.drop(q); break;
